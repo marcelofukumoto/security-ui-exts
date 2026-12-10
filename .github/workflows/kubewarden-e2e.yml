@@ -281,7 +281,7 @@ jobs:
           GREPI="${GREPI:+$GREPI|}(50-policyreports|60-telemetry)\.spec|Create with custom values|Recommended policies"
         fi
 
-        yarn playwright test ${TFILTER:-} ${GREPI:+--grep-invert "$GREPI"}
+        yarn playwright test ${TFILTER:-} ${GREPI:+--grep-invert "$GREPI"} --max-failures=3
       env:
         MODE: ${{ matrix.mode }}
         # Override OTEL operator version by github variable
@@ -298,6 +298,22 @@ jobs:
         QASE_TESTOPS_RUN_DESCRIPTION: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         APPCO_USERNAME: ${{ secrets.APPCO_USERNAME }}
         APPCO_PASSWORD: ${{ secrets.APPCO_PASSWORD }}
+
+    # Probe only: why the AppCo chart repository doesn't load. Status and Rancher log lines about it,
+    # leaving out any line that mentions credentials
+    - name: Chart repository diagnostics
+      if: failure()
+      run: |
+        set +e
+        kubectl get clusterrepos.catalog.cattle.io -o custom-columns='NAME:.metadata.name,URL:.spec.url,GEN:.metadata.generation,OBSERVED:.status.observedGeneration,DOWNLOADED:.status.downloadTime'
+        kubectl get clusterrepos.catalog.cattle.io admission-controller-charts -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.reason} {.lastUpdateTime} {.message}{"\n"}{end}'
+        echo "--- rancher log"
+        kubectl logs -n cattle-system -l app=rancher --tail=-1 --prefix \
+          | grep -iE 'admission-controller-charts|dp\.apps\.rancher\.io|suse-security|clusterrepo|oci' \
+          | grep -viE 'authorization|password|passwd|token|bearer|basic |secret' \
+          | tail -80 | cut -c1-400
+        echo "--- events"
+        kubectl get events -A --field-selector involvedObject.kind=ClusterRepo -o custom-columns='TIME:.lastTimestamp,REASON:.reason,MSG:.message' | tail -20
 
     # ==================================================================================================
     # Artifacts & Summary
