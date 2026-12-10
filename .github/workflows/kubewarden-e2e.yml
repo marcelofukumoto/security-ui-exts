@@ -71,6 +71,7 @@ on:
     paths:
       - 'pkg/kubewarden/**'
       - 'package.json'
+      - 'yarn.lock'
       - 'tests/kubewarden/**'
 
   schedule:
@@ -102,7 +103,7 @@ jobs:
       fail-fast: false
       matrix:
         # Rancher versions for PRs is based on the branch
-        rancher:  ${{ github.event_name == 'schedule' && fromJSON('["p2.12", "p2.13", "p2.14", "p2.15", "h2.16"]') || fromJSON(format('["{0}"]', inputs.rancher_text || inputs.rancher )) }}
+        rancher:  ${{ github.event_name == 'schedule' && fromJSON('["p2.12", "p2.13", "p2.14", "p2.15", "c2.16"]') || fromJSON(format('["{0}"]', inputs.rancher_text || inputs.rancher )) }}
         mode: ${{ github.event_name == 'schedule' && fromJSON('["manual", "upgrade", "fleet"]') || fromJSON(format('["{0}"]', inputs.mode || 'manual')) }}
         exclude:
           # Limited support = main test only - https://endoflife.date/rancher
@@ -120,9 +121,9 @@ jobs:
           - rancher: ${{ github.event_name != 'workflow_dispatch' && 'p2.14' }}
             mode: fleet
           # Devel release = main test only
-          - rancher: ${{ github.event_name != 'workflow_dispatch' && 'h2.16' }}
+          - rancher: ${{ github.event_name != 'workflow_dispatch' && 'c2.16' }}
             mode: upgrade
-          - rancher: ${{ github.event_name != 'workflow_dispatch' && 'h2.16' }}
+          - rancher: ${{ github.event_name != 'workflow_dispatch' && 'c2.16' }}
             mode: fleet
 
 
@@ -201,7 +202,7 @@ jobs:
         fi
 
     - name: Install Rancher
-      uses: kubewarden/kubewarden-end-to-end-tests@4b6152474041a11b58a99da1d5ec1a2716503bc2 # main
+      uses: kubewarden/kubewarden-end-to-end-tests@5ceb0a65f64fba995b658590dc20be60b2d3d9ca # main
       with:
         make: rancher
       env:
