@@ -281,7 +281,7 @@ jobs:
           GREPI="${GREPI:+$GREPI|}(50-policyreports|60-telemetry)\.spec|Create with custom values|Recommended policies"
         fi
 
-        yarn playwright test ${TFILTER:-} ${GREPI:+--grep-invert "$GREPI"} -x
+        yarn playwright test ${TFILTER:-} ${GREPI:+--grep-invert "$GREPI"}
       env:
         MODE: ${{ matrix.mode }}
         # Override OTEL operator version by github variable
