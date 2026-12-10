@@ -1,6 +1,4 @@
-name: Playwright Tests
-
-run-name: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch || '' }}
+name: Kubewarden E2E Tests
 
 permissions:
   contents: read
@@ -34,7 +32,7 @@ on:
         options:
         - auto
         - source # build extension from main branch
-        - github # https://rancher.github.io/kubewarden-ui/
+        - github # https://rancher.github.io/security-ui-exts/
         - prime  # ui-plugin-charts in released rancher prime
       k3s:
         description: Kubernetes version
@@ -70,25 +68,16 @@ on:
   pull_request:
     branches:
       - main
-      - release-1.6 # rancher 2.8
-      - release-2.1 # rancher 2.9
-      - release-3.1 # rancher 2.10
     paths:
       - 'pkg/kubewarden/**'
       - 'package.json'
-      - 'tests/**'
-      - '!tests/unit/**'
-
-  workflow_run:
-    workflows: ["Build and Release Extension Charts"]
-    types:
-      - completed
+      - 'tests/kubewarden/**'
 
   schedule:
     - cron: "1 21 * * *"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.workflow_run.head_branch || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -112,8 +101,8 @@ jobs:
       fail-fast: false
       matrix:
         # Rancher versions for PRs is based on the branch
-        rancher:  ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_run') && fromJSON('["p2.12", "p2.13", "p2.14", "p2.15", "h2.16"]') || fromJSON(format('["{0}"]', inputs.rancher_text || inputs.rancher )) }}
-        mode: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_run') && fromJSON('["manual", "upgrade", "fleet"]') || fromJSON(format('["{0}"]', inputs.mode || 'manual')) }}
+        rancher:  ${{ github.event_name == 'schedule' && fromJSON('["p2.12", "p2.13", "p2.14", "p2.15", "h2.16"]') || fromJSON(format('["{0}"]', inputs.rancher_text || inputs.rancher )) }}
+        mode: ${{ github.event_name == 'schedule' && fromJSON('["manual", "upgrade", "fleet"]') || fromJSON(format('["{0}"]', inputs.mode || 'manual')) }}
         exclude:
           # Limited support = main test only - https://endoflife.date/rancher
           # Full support = main & fleet & upgrade tests
@@ -137,39 +126,10 @@ jobs:
 
 
     # Run schedule workflows only on original repo, not forks
-    if: |
-      (github.event_name != 'schedule' || github.repository_owner == 'rancher') &&
-      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    if: github.event_name != 'schedule' || github.repository_owner == 'rancher'
     runs-on: self-hosted
     steps:
     # ==================================================================================================
-
-    # Checkout tests specific to used Rancher version
-    - name: Find branch with tests
-      if: ${{ github.event_name != 'pull_request' }}
-      id: find-branch
-      run: |
-        rancher=$(sed 's/^[^0-9]*//' <<< "${{ matrix.rancher }}")
-        case "$rancher" in
-          2.8*)  ref='release-1.6';;
-          2.9*)  ref='release-2.1';;
-          2.10*) ref='release-3.1';;
-          *)     ref='';;
-        esac
-        echo "ref=$ref" | tee -a $GITHUB_OUTPUT
-
-    # Install Rancher specific to PR target branch
-    - name: Find Rancher from PR
-      if: ${{ github.event_name == 'pull_request' }}
-      id: find-rancher
-      run: |
-        case "${{ github.event.pull_request.base.ref }}" in
-          release-1.6) rancher="p2.8";;
-          release-2.1) rancher="p2.9";;
-          release-3.1) rancher="p2.10";;
-          main)        rancher="prime";;
-        esac
-        echo "rancher=$rancher" | tee -a $GITHUB_OUTPUT
 
     # ==================================================================================================
     # Set up parameters and ENV
@@ -188,12 +148,10 @@ jobs:
             ;;
           pull_request)
             KUBEWARDEN=source
-            RANCHER="${{ steps.find-rancher.outputs.rancher }}"
+            RANCHER="prime"
             ;;
           schedule)
             [[ "$RANCHER" == c* ]] && KUBEWARDEN=github || KUBEWARDEN=prime;;
-          workflow_run)
-            KUBEWARDEN=github;;
         esac
 
         # Print matrix
@@ -209,8 +167,6 @@ jobs:
     # Use local kuberlr to avoid version skew
 
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      with:
-        ref: ${{ steps.find-branch.outputs.ref }}
 
     - name: Install k3d
       run: TAG=${{ env.K3D_VERSION }} sudo --preserve-env=TAG k3d-install
@@ -243,18 +199,18 @@ jobs:
         VERSION=0.0.1 yarn build-pkg kubewarden
 
     - name: Install playwright
-      working-directory: tests
+      working-directory: tests/kubewarden
       run: |
         yarn install
         yarn playwright install chromium  # --with-deps not supported on opensuse
 
     - name: Typecheck
       if: github.event_name == 'pull_request'
-      run: npx tsc -p tests/tsconfig.json --noEmit
+      run: npx tsc -p tests/kubewarden/tsconfig.json --noEmit
 
     - name: Execute tests
       timeout-minutes: 120
-      working-directory: tests
+      working-directory: tests/kubewarden
       run: |
         TFILTER="\/[01]0"                                     # Always run installation tests
         [[ "$TESTBASE" == "true" ]] && TFILTER+=" \/[2-69]"   # Schedule everything as base test
@@ -271,8 +227,6 @@ jobs:
         MODE: ${{ matrix.mode }}
         # Override OTEL operator version by github variable
         OTEL_OPERATOR: ${{ vars.OTEL_OPERATOR }}
-        # Check that installed extension version matches release tag
-        UIVERSION: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch || '' }}
         ORIGIN: ${{ env.KUBEWARDEN }}
         QASE_MODE: ${{ env.QASE == 'true' && 'testops' || 'off' }}
         QASE_TESTOPS_API_TOKEN: ${{ secrets.QASE_APITOKEN }}
@@ -288,8 +242,8 @@ jobs:
       with:
         name: playwright-report-${{ matrix.rancher }}-${{ matrix.mode }}
         path: |
-          tests/playwright-report/index.html
-          tests/playwright-report/data/*.png
+          tests/kubewarden/playwright-report/index.html
+          tests/kubewarden/playwright-report/data/*.png
         retention-days: 15
 
     - name: Clean Up
